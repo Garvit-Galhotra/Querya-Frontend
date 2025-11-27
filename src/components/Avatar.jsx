@@ -115,19 +115,44 @@ export function Avatar(props) {
 
   const [lipsync, setLipsync] = useState();
 
+  // adding animation to scene
+
   useEffect(() => {
-    console.log(message);
     if (!message) {
       setAnimation("Idle");
       return;
     }
-    setAnimation(message.animation);
+
     setFacialExpression(message.facialExpression);
     setLipsync(message.lipsync);
-    const audio = new Audio("data:audio/mp3;base64," + message.audio);
-    audio.play();
-    setAudio(audio);
-    audio.onended = onMessagePlayed;
+
+    const audioObj = new Audio("data:audio/mp3;base64," + message.audio);
+    setAudio(audioObj); // set audio state first
+    audioObj.play();
+
+    // clear previous random animation if any
+    if (randomTalkingRef.current) clearInterval(randomTalkingRef.current);
+
+    if (message.randomTalking && message.talkingAnimations) {
+      // start random talking after audio starts
+      randomTalkingRef.current = setInterval(() => {
+        if (!audioObj || audioObj.paused) return;
+        const randomAnim =
+          message.talkingAnimations[
+            Math.floor(Math.random() * message.talkingAnimations.length)
+          ];
+        setAnimation(randomAnim);
+      }, 1200);
+    } else {
+      setAnimation(message.animation); // fallback to backend animation
+    }
+
+    // stop random talking when audio ends
+    audioObj.onended = () => {
+      if (randomTalkingRef.current) clearInterval(randomTalkingRef.current);
+      setAnimation("Idle");
+      onMessagePlayed();
+    };
   }, [message]);
 
   const { animations } = useGLTF("/models/animations.glb");
@@ -137,6 +162,10 @@ export function Avatar(props) {
   const [animation, setAnimation] = useState(
     animations.find((a) => a.name === "Idle") ? "Idle" : animations[0].name // Check if Idle animation exists otherwise use first animation
   );
+
+  const randomTalkingRef = useRef(null);
+
+  // animation merger
   useEffect(() => {
     actions[animation]
       .reset()
@@ -144,6 +173,8 @@ export function Avatar(props) {
       .play();
     return () => actions[animation].fadeOut(0.5);
   }, [animation]);
+
+  // morphing function
 
   const lerpMorphTarget = (target, value, speed = 0.1) => {
     scene.traverse((child) => {
@@ -172,11 +203,24 @@ export function Avatar(props) {
     });
   };
 
+  function startRandomTalking(animationsList) {
+    if (randomTalkingRef.current) clearInterval(randomTalkingRef.current);
+
+    randomTalkingRef.current = setInterval(() => {
+      if (!audio || audio.paused) return;
+      const randomAnim =
+        animationsList[Math.floor(Math.random() * animationsList.length)];
+      setAnimation(randomAnim);
+    }, 1200);
+  }
+
   const [blink, setBlink] = useState(false);
   const [winkLeft, setWinkLeft] = useState(false);
   const [winkRight, setWinkRight] = useState(false);
   const [facialExpression, setFacialExpression] = useState("");
   const [audio, setAudio] = useState();
+
+  // random eye blink
 
   useFrame(() => {
     !setupMode &&
@@ -200,6 +244,7 @@ export function Avatar(props) {
       return;
     }
 
+    // Lip syncing
     const appliedMorphTargets = [];
     if (message && lipsync) {
       const currentAudioTime = audio.currentTime;
@@ -223,6 +268,8 @@ export function Avatar(props) {
       lerpMorphTarget(value, 0, 0.1);
     });
   });
+
+  // adding facial expression
 
   useControls("FacialExpressions", {
     chat: button(() => chat()),
@@ -267,6 +314,8 @@ export function Avatar(props) {
     }),
   });
 
+  // animating morphs
+
   const [, set] = useControls("MorphTarget", () =>
     Object.assign(
       {},
@@ -289,7 +338,7 @@ export function Avatar(props) {
       })
     )
   );
-
+  // Blink
   useEffect(() => {
     let blinkTimeout;
     const nextBlink = () => {
